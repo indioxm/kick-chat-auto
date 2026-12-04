@@ -35,6 +35,7 @@ class KickChatBot:
         self.worker = None
         self.chat_position = None
         self.next_send_at = None
+        self.cycle_started_at = None
         self.interval_seconds = 600
         self.messages_snapshot = []
 
@@ -170,23 +171,48 @@ class KickChatBot:
         )
         self.test_button.pack(side="left", fill="x", expand=True, padx=(6, 0))
 
+        timer_card = ctk.CTkFrame(
+            self.root, fg_color=self.CARD, corner_radius=12,
+            border_width=1, border_color="#26323A"
+        )
+        timer_card.pack(fill="x", padx=28, pady=(12, 8))
+
+        ctk.CTkLabel(
+            timer_card, text="CONTAGEM REGRESSIVA PARA A PRÓXIMA AÇÃO",
+            text_color="#AAB8C1", font=ctk.CTkFont(size=10, weight="bold")
+        ).pack(anchor="w", padx=18, pady=(14, 2))
+
+        self.countdown = ctk.CTkLabel(
+            timer_card, text="00:00",
+            text_color=self.GREEN,
+            font=ctk.CTkFont(family="Segoe UI", size=34, weight="bold")
+        )
+        self.countdown.pack(anchor="center", pady=(0, 4))
+
+        self.progress = ctk.CTkProgressBar(
+            timer_card, height=8, corner_radius=8,
+            progress_color=self.GREEN, fg_color="#303B43"
+        )
+        self.progress.pack(fill="x", padx=18, pady=(2, 8))
+        self.progress.set(0)
+
+        self.timer_hint = ctk.CTkLabel(
+            timer_card, text="O cronômetro começa quando você clicar em Iniciar.",
+            text_color=self.MUTED, font=ctk.CTkFont(size=10)
+        )
+        self.timer_hint.pack(anchor="center", pady=(0, 12))
+
         status_card = ctk.CTkFrame(
             self.root, fg_color=self.CARD, corner_radius=12,
             border_width=1, border_color="#26323A"
         )
-        status_card.pack(fill="x", padx=28, pady=(12, 8))
+        status_card.pack(fill="x", padx=28, pady=(0, 8))
 
         self.status = ctk.CTkLabel(
             status_card, text="●  Aguardando configuração",
             text_color=self.MUTED, font=ctk.CTkFont(size=12, weight="bold")
         )
-        self.status.pack(anchor="w", padx=16, pady=(12, 3))
-
-        self.countdown = ctk.CTkLabel(
-            status_card, text="Próximo envio: —",
-            text_color=self.TEXT, font=ctk.CTkFont(size=15, weight="bold")
-        )
-        self.countdown.pack(anchor="w", padx=16, pady=(0, 12))
+        self.status.pack(anchor="w", padx=16, pady=12)
 
         ctk.CTkLabel(
             self.root, text="O bot só envia mensagens enquanto estiver ativo.",
@@ -297,7 +323,8 @@ class KickChatBot:
         self.messages_snapshot = messages
         self.interval_seconds = minutes * 60
         self.running = True
-        self.next_send_at = time.time() + self.interval_seconds
+        self.cycle_started_at = time.time()
+        self.next_send_at = self.cycle_started_at + self.interval_seconds
         self.start_button.configure(state="disabled")
         self.pause_button.configure(state="normal")
         self.status.configure(text="●  Automação ativa", text_color=self.GREEN)
@@ -323,24 +350,40 @@ class KickChatBot:
                 ))
                 self.root.after(0, self.stop)
                 break
-            self.next_send_at = time.time() + self.interval_seconds
+            self.cycle_started_at = time.time()
+            self.next_send_at = self.cycle_started_at + self.interval_seconds
 
     def stop(self):
         self.running = False
         self.start_button.configure(state="normal")
         self.pause_button.configure(state="disabled")
         self.status.configure(text="●  Automação parada", text_color=self.MUTED)
-        self.countdown.configure(text="Próximo envio: —")
+        self.countdown.configure(text="00:00")
+        self.progress.set(0)
+        self.timer_hint.configure(text="Cronômetro pausado.")
 
     def refresh_countdown(self):
         if self.running and self.next_send_at:
-            remaining = max(0, int(self.next_send_at - time.time()))
-            minutes, seconds = divmod(remaining, 60)
-            self.countdown.configure(
-                text=f"Próximo envio em: {minutes:02d}:{seconds:02d}"
+            now = time.time()
+            remaining = max(0, int(self.next_send_at - now))
+            total_seconds = max(1, self.interval_seconds)
+            elapsed = max(0, now - (self.cycle_started_at or now))
+            progress_value = min(1, elapsed / total_seconds)
+
+            hours, remainder = divmod(remaining, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            if hours:
+                timer_text = f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+            else:
+                timer_text = f"{minutes:02d}:{seconds:02d}"
+
+            self.countdown.configure(text=timer_text)
+            self.progress.set(progress_value)
+            self.timer_hint.configure(
+                text=f"Próxima mensagem automática em {timer_text}"
             )
         if self.root.winfo_exists():
-            self.root.after(500, self.refresh_countdown)
+            self.root.after(250, self.refresh_countdown)
 
     def close(self):
         self.running = False
