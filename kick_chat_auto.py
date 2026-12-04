@@ -1,8 +1,8 @@
-import tkinter as tk
-from tkinter import messagebox
 import random
 import threading
 import time
+import customtkinter as ctk
+from tkinter import messagebox
 
 try:
     import pyautogui
@@ -10,77 +10,235 @@ except ImportError:
     pyautogui = None
 
 
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("green")
+
+
 class KickChatBot:
+    BG = "#101418"
+    CARD = "#1A2229"
+    CARD_ALT = "#202B33"
+    TEXT = "#F2F5F7"
+    MUTED = "#9AA8B2"
+    GREEN = "#22C55E"
+    GREEN_HOVER = "#16A34A"
+    RED = "#EF4444"
+
     def __init__(self, root):
         self.root = root
-        self.root.title("Kick Chat Auto — Opera GX")
-        self.root.geometry("520x590")
-        self.root.resizable(False, False)
+        self.root.title("Kick Chat Auto")
+        self.root.geometry("620x760")
+        self.root.minsize(580, 700)
+        self.root.configure(fg_color=self.BG)
 
         self.running = False
         self.worker = None
         self.chat_position = None
         self.next_send_at = None
-        self.lock = threading.Lock()
+        self.interval_seconds = 600
+        self.messages_snapshot = []
 
-        tk.Label(root, text="Kick Chat Auto", font=("Segoe UI", 18, "bold")).pack(pady=(14, 2))
-        tk.Label(root, text="COMENTAR EM QUALQUER LIVE.", font=("Segoe UI", 10)).pack()
+        self.build_ui()
+        self.refresh_countdown()
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
 
-        pos_frame = tk.LabelFrame(root, text="1. Campo de mensagem do chat", padx=10, pady=8)
-        pos_frame.pack(fill="x", padx=14, pady=12)
+    def build_ui(self):
+        header = ctk.CTkFrame(self.root, fg_color="transparent")
+        header.pack(fill="x", padx=28, pady=(24, 16))
 
-        self.pos_label = tk.Label(pos_frame, text="Posição não definida", fg="#a33")
-        self.pos_label.pack(anchor="w")
-        tk.Button(pos_frame, text="Capturar posição do chat (5 segundos)", command=self.capture_position).pack(anchor="w", pady=6)
-        tk.Label(pos_frame, text="Ao clicar, mova o mouse para dentro da caixa onde você digita no chat.").pack(anchor="w")
+        title_area = ctk.CTkFrame(header, fg_color="transparent")
+        title_area.pack(side="left", fill="x", expand=True)
 
-        interval_frame = tk.Frame(root)
-        interval_frame.pack(fill="x", padx=18, pady=3)
-        tk.Label(interval_frame, text="Intervalo entre mensagens (minutos):").pack(side="left")
-        self.interval = tk.StringVar(value="10")
-        tk.Entry(interval_frame, textvariable=self.interval, width=6).pack(side="left", padx=8)
+        ctk.CTkLabel(
+            title_area, text="KICK CHAT AUTO",
+            font=ctk.CTkFont(family="Segoe UI", size=23, weight="bold"),
+            text_color=self.TEXT
+        ).pack(anchor="w")
 
-        tk.Label(root, text="2. Mensagens (uma por linha)", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=18, pady=(12, 3))
-        self.messages = tk.Text(root, height=9, width=58, font=("Consolas", 10))
-        self.messages.pack(padx=18)
+        ctk.CTkLabel(
+            title_area, text="Automatize mensagens no chat da sua live",
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+            text_color=self.MUTED
+        ).pack(anchor="w", pady=(3, 0))
+
+        ctk.CTkLabel(
+            header, text="BETA", fg_color="#173B2A", text_color="#75E5A0",
+            corner_radius=8, font=ctk.CTkFont(size=10, weight="bold"),
+            padx=12, pady=6
+        ).pack(side="right", anchor="center")
+
+        position_card = self.make_card(self.root, "01  •  POSIÇÃO DO CHAT")
+        position_card.pack(fill="x", padx=28, pady=8)
+
+        self.pos_label = ctk.CTkLabel(
+            position_card, text="●  Posição ainda não configurada",
+            text_color="#F6C76A", font=ctk.CTkFont(size=12)
+        )
+        self.pos_label.pack(anchor="w", padx=18, pady=(2, 10))
+
+        pos_row = ctk.CTkFrame(position_card, fg_color="transparent")
+        pos_row.pack(fill="x", padx=18, pady=(0, 16))
+
+        ctk.CTkButton(
+            pos_row, text="Capturar posição  ·  5s",
+            command=self.capture_position, height=38, width=205,
+            fg_color=self.CARD_ALT, hover_color="#2B3943",
+            text_color=self.TEXT, corner_radius=9
+        ).pack(side="left")
+
+        ctk.CTkLabel(
+            pos_row, text="Mova o mouse para a caixa de mensagem.",
+            text_color=self.MUTED, font=ctk.CTkFont(size=11)
+        ).pack(side="left", padx=12)
+
+        interval_card = self.make_card(self.root, "02  •  FREQUÊNCIA DE ENVIO")
+        interval_card.pack(fill="x", padx=28, pady=8)
+
+        interval_row = ctk.CTkFrame(interval_card, fg_color="transparent")
+        interval_row.pack(fill="x", padx=18, pady=(2, 8))
+
+        ctk.CTkLabel(
+            interval_row, text="Enviar uma mensagem a cada",
+            text_color=self.TEXT, font=ctk.CTkFont(size=13)
+        ).pack(side="left")
+
+        self.interval = ctk.StringVar(value="10")
+        self.interval_box = ctk.CTkComboBox(
+            interval_row, variable=self.interval,
+            values=["10", "15", "20", "30", "45", "60", "90", "120"],
+            width=105, height=36, corner_radius=8,
+            border_color="#34434D", button_color="#2A3943",
+            button_hover_color="#3A4B56", dropdown_fg_color=self.CARD,
+            dropdown_hover_color=self.CARD_ALT, text_color=self.TEXT
+        )
+        self.interval_box.pack(side="left", padx=10)
+
+        ctk.CTkLabel(
+            interval_row, text="minutos",
+            text_color=self.MUTED, font=ctk.CTkFont(size=12)
+        ).pack(side="left")
+
+        ctk.CTkLabel(
+            interval_card,
+            text="Você também pode digitar outro valor. Mínimo permitido: 10 minutos.",
+            text_color=self.MUTED, font=ctk.CTkFont(size=11)
+        ).pack(anchor="w", padx=18, pady=(0, 15))
+
+        messages_card = self.make_card(self.root, "03  •  MENSAGENS")
+        messages_card.pack(fill="both", expand=True, padx=28, pady=8)
+
+        ctk.CTkLabel(
+            messages_card,
+            text="Adicione uma mensagem por linha. O bot escolherá aleatoriamente.",
+            text_color=self.MUTED, font=ctk.CTkFont(size=11)
+        ).pack(anchor="w", padx=18, pady=(0, 9))
+
+        self.messages = ctk.CTkTextbox(
+            messages_card, height=175, corner_radius=9,
+            fg_color="#11191F", border_width=1, border_color="#2B3943",
+            text_color=self.TEXT, font=ctk.CTkFont(family="Consolas", size=12),
+            scrollbar_button_color="#3A4B56",
+            scrollbar_button_hover_color="#52636E"
+        )
+        self.messages.pack(fill="both", expand=True, padx=18, pady=(0, 16))
         self.messages.insert("1.0", "GG\nGGS\nEasy\nBoa!\nKKKKK\nBrabo demais\nEssa foi boa")
 
-        buttons = tk.Frame(root)
-        buttons.pack(pady=14)
-        self.start_button = tk.Button(buttons, text="Iniciar", width=12, bg="#238636", fg="white", command=self.start)
-        self.start_button.pack(side="left", padx=5)
-        self.pause_button = tk.Button(buttons, text="Parar", width=12, state="disabled", command=self.stop)
-        self.pause_button.pack(side="left", padx=5)
-        self.test_button = tk.Button(buttons, text="Enviar teste", width=12, command=self.send_test)
-        self.test_button.pack(side="left", padx=5)
+        controls = ctk.CTkFrame(self.root, fg_color="transparent")
+        controls.pack(fill="x", padx=28, pady=(10, 4))
 
-        self.status = tk.Label(root, text="Status: aguardando configuração", font=("Segoe UI", 10, "bold"))
-        self.status.pack(pady=(3, 2))
-        self.countdown = tk.Label(root, text="Próximo envio: —")
-        self.countdown.pack()
-        tk.Label(root, text="O programa só envia enquanto estiver rodando. Não envia mensagens ao abrir.", fg="#666").pack(pady=12)
+        self.start_button = ctk.CTkButton(
+            controls, text="▶  INICIAR", command=self.start,
+            height=44, corner_radius=10, fg_color=self.GREEN,
+            hover_color=self.GREEN_HOVER, text_color="#07130B",
+            font=ctk.CTkFont(size=13, weight="bold")
+        )
+        self.start_button.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
-        self.root.protocol("WM_DELETE_WINDOW", self.close)
-        self.refresh_countdown()
+        self.pause_button = ctk.CTkButton(
+            controls, text="■  PARAR", command=self.stop,
+            height=44, corner_radius=10, fg_color="#303B43",
+            hover_color="#43515B", text_color=self.TEXT,
+            font=ctk.CTkFont(size=13, weight="bold"), state="disabled"
+        )
+        self.pause_button.pack(side="left", fill="x", expand=True, padx=6)
+
+        self.test_button = ctk.CTkButton(
+            controls, text="TESTAR", command=self.send_test,
+            height=44, corner_radius=10, fg_color=self.CARD_ALT,
+            hover_color="#2B3943", text_color=self.TEXT,
+            font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.test_button.pack(side="left", fill="x", expand=True, padx=(6, 0))
+
+        status_card = ctk.CTkFrame(
+            self.root, fg_color=self.CARD, corner_radius=12,
+            border_width=1, border_color="#26323A"
+        )
+        status_card.pack(fill="x", padx=28, pady=(12, 8))
+
+        self.status = ctk.CTkLabel(
+            status_card, text="●  Aguardando configuração",
+            text_color=self.MUTED, font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.status.pack(anchor="w", padx=16, pady=(12, 3))
+
+        self.countdown = ctk.CTkLabel(
+            status_card, text="Próximo envio: —",
+            text_color=self.TEXT, font=ctk.CTkFont(size=15, weight="bold")
+        )
+        self.countdown.pack(anchor="w", padx=16, pady=(0, 12))
+
+        ctk.CTkLabel(
+            self.root, text="O bot só envia mensagens enquanto estiver ativo.",
+            text_color="#71808A", font=ctk.CTkFont(size=10)
+        ).pack(pady=(3, 15))
+
+    def make_card(self, parent, heading):
+        card = ctk.CTkFrame(
+            parent, fg_color=self.CARD, corner_radius=12,
+            border_width=1, border_color="#26323A"
+        )
+        ctk.CTkLabel(
+            card, text=heading, text_color="#AAB8C1",
+            font=ctk.CTkFont(size=11, weight="bold")
+        ).pack(anchor="w", padx=18, pady=(14, 12))
+        return card
 
     def capture_position(self):
         if pyautogui is None:
-            messagebox.showerror("Dependência ausente", "Instale o PyAutoGUI com: py -m pip install pyautogui")
+            messagebox.showerror(
+                "Dependência ausente",
+                "Instale o PyAutoGUI com: py -m pip install pyautogui"
+            )
             return
-        self.status.config(text="Status: mova o mouse para a caixa do chat...")
+        self.status.configure(
+            text="●  Mova o mouse para a caixa do chat...",
+            text_color="#F6C76A"
+        )
         self.root.after(5000, self.finish_capture)
 
     def finish_capture(self):
+        if not self.root.winfo_exists():
+            return
         self.chat_position = pyautogui.position()
-        self.pos_label.config(text=f"Posição definida: X={self.chat_position.x}, Y={self.chat_position.y}", fg="green")
-        self.status.config(text="Status: posição capturada")
+        self.pos_label.configure(
+            text=f"●  Posição definida: X={self.chat_position.x}, Y={self.chat_position.y}",
+            text_color="#75E5A0"
+        )
+        self.status.configure(
+            text="●  Posição capturada com sucesso", text_color=self.GREEN
+        )
 
     def get_messages(self):
-        return [line.strip() for line in self.messages.get("1.0", "end").splitlines() if line.strip()]
+        return [
+            line.strip()
+            for line in self.messages.get("1.0", "end").splitlines()
+            if line.strip()
+        ]
 
     def send_message(self, message):
         if self.chat_position is None:
-            raise RuntimeError("Capture primeiro a posição da caixa de mensagem do chat.")
+            raise RuntimeError("Capture primeiro a posição da caixa de mensagem.")
         pyautogui.click(self.chat_position.x, self.chat_position.y)
         time.sleep(0.25)
         pyautogui.write(message, interval=0.04)
@@ -88,44 +246,63 @@ class KickChatBot:
 
     def send_test(self):
         if pyautogui is None:
-            messagebox.showerror("Dependência ausente", "Instale o PyAutoGUI com: py -m pip install pyautogui")
+            messagebox.showerror(
+                "Dependência ausente",
+                "Instale com: py -m pip install pyautogui"
+            )
             return
-        if not self.get_messages():
+        messages = self.get_messages()
+        if not messages:
             messagebox.showwarning("Mensagens", "Adicione pelo menos uma mensagem.")
             return
         try:
-            self.send_message(random.choice(self.get_messages()))
-            self.status.config(text="Status: mensagem de teste enviada")
-        except Exception as e:
-            messagebox.showerror("Não foi possível enviar", str(e))
+            self.send_message(random.choice(messages))
+            self.status.configure(
+                text="●  Mensagem de teste enviada", text_color=self.GREEN
+            )
+        except Exception as error:
+            messagebox.showerror("Não foi possível enviar", str(error))
 
     def start(self):
         if pyautogui is None:
-            messagebox.showerror("Dependência ausente", "No terminal, execute: py -m pip install pyautogui")
+            messagebox.showerror(
+                "Dependência ausente",
+                "No terminal, execute: py -m pip install pyautogui"
+            )
             return
         if self.chat_position is None:
-            messagebox.showwarning("Configuração", "Capture a posição da caixa de mensagem primeiro.")
+            messagebox.showwarning(
+                "Configuração", "Capture a posição da caixa de mensagem primeiro."
+            )
             return
-        if not self.get_messages():
+
+        messages = self.get_messages()
+        if not messages:
             messagebox.showwarning("Mensagens", "Adicione pelo menos uma mensagem.")
             return
+
         try:
             minutes = float(self.interval.get().replace(",", "."))
             if minutes < 10:
-                messagebox.showwarning("Intervalo", "Use um intervalo de pelo menos 10 minutos.")
+                messagebox.showwarning(
+                    "Intervalo", "Use um intervalo de pelo menos 10 minutos."
+                )
                 return
         except ValueError:
-            messagebox.showwarning("Intervalo", "Digite um número válido de minutos.")
+            messagebox.showwarning(
+                "Intervalo", "Digite um número válido de minutos."
+            )
             return
 
+        self.messages_snapshot = messages
+        self.interval_seconds = minutes * 60
         self.running = True
-        self.next_send_at = time.time() + minutes * 60
-        self.start_button.config(state="disabled")
-        self.pause_button.config(state="normal")
-        self.status.config(text="Status: automação ativa — primeira mensagem no intervalo definido")
+        self.next_send_at = time.time() + self.interval_seconds
+        self.start_button.configure(state="disabled")
+        self.pause_button.configure(state="normal")
+        self.status.configure(text="●  Automação ativa", text_color=self.GREEN)
         self.worker = threading.Thread(target=self.send_loop, daemon=True)
         self.worker.start()
-        self.refresh_countdown()
 
     def send_loop(self):
         while self.running:
@@ -135,35 +312,33 @@ class KickChatBot:
                 continue
             if not self.running:
                 break
-            choices = self.get_messages()
-            if not choices:
+            try:
+                self.send_message(random.choice(self.messages_snapshot))
+                self.root.after(0, lambda: self.status.configure(
+                    text="●  Última mensagem enviada", text_color=self.GREEN
+                ))
+            except Exception as error:
+                self.root.after(0, lambda err=str(error): self.status.configure(
+                    text=f"Erro: {err}", text_color=self.RED
+                ))
                 self.root.after(0, self.stop)
                 break
-            try:
-                self.send_message(random.choice(choices))
-                self.root.after(0, lambda: self.status.config(text="Status: última mensagem enviada"))
-            except Exception as e:
-                self.root.after(0, lambda err=str(e): self.status.config(text=f"Erro: {err}"))
-                self.root.after(0, self.stop)
-                break
-            try:
-                minutes = float(self.interval.get().replace(",", "."))
-            except ValueError:
-                minutes = 10
-            self.next_send_at = time.time() + minutes * 60
+            self.next_send_at = time.time() + self.interval_seconds
 
     def stop(self):
         self.running = False
-        self.start_button.config(state="normal")
-        self.pause_button.config(state="disabled")
-        self.status.config(text="Status: automação parada")
-        self.countdown.config(text="Próximo envio: —")
+        self.start_button.configure(state="normal")
+        self.pause_button.configure(state="disabled")
+        self.status.configure(text="●  Automação parada", text_color=self.MUTED)
+        self.countdown.configure(text="Próximo envio: —")
 
     def refresh_countdown(self):
         if self.running and self.next_send_at:
             remaining = max(0, int(self.next_send_at - time.time()))
-            mins, secs = divmod(remaining, 60)
-            self.countdown.config(text=f"Próximo envio em: {mins:02d}:{secs:02d}")
+            minutes, seconds = divmod(remaining, 60)
+            self.countdown.configure(
+                text=f"Próximo envio em: {minutes:02d}:{seconds:02d}"
+            )
         if self.root.winfo_exists():
             self.root.after(500, self.refresh_countdown)
 
@@ -173,6 +348,6 @@ class KickChatBot:
 
 
 if __name__ == "__main__":
-    root = tk.Tk()
-    app = KickChatBot(root)
-    root.mainloop()
+    app = ctk.CTk()
+    bot = KickChatBot(app)
+    app.mainloop()
